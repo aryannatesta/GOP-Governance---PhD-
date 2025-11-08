@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grafo Interattivo Governance</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body, html { margin: 0; padding: 0; height: 100%; overflow: hidden; font-family: 'Inter', sans-serif; }
+        #graph-container { width: 100%; height: 100vh; background-color: #f8fafc; }
+        .tooltip {
+            position: absolute;
+            text-align: left;
+            padding: 12px;
+            font: 14px sans-serif;
+            background: white;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            pointer-events: auto;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            opacity: 0;
+            transition: opacity 0.2s, transform 0.2s;
+            z-index: 20;
+            max-width: 300px;
+        }
+        .legend {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            max-height: 80vh;
+            overflow-y: auto;
+            font-size: 0.85rem;
+            z-index: 10;
+            backdrop-filter: blur(4px);
+        }
+        .legend-item { display: flex; align-items: center; margin-bottom: 6px; cursor: pointer; transition: opacity 0.2s; }
+        .legend-item:hover { opacity: 0.8; }
+        .legend-color { width: 14px; height: 14px; margin-right: 10px; border-radius: 4px; flex-shrink: 0; }
+        #ai-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            width: 350px;
+            max-height: 90vh;
+            overflow-y: auto;
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            z-index: 30;
+            display: none;
+            transform: translateX(-20px);
+            opacity: 0;
+            transition: transform 0.3s ease-out, opacity 0.3s ease-out;
+        }
+        #ai-panel.visible {
+            display: block;
+            transform: translateX(0);
+            opacity: 1;
+        }
+        .close-btn {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            cursor: pointer;
+            color: #64748b;
+            transition: color 0.2s;
+        }
+        .close-btn:hover { color: #1e293b; }
+        .ai-loading {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid rgba(100, 116, 139, 0.3);
+            border-radius: 50%;
+            border-top-color: #3b82f6;
+            animation: spin 1s ease-in-out infinite;
+            margin-right: 8px;
+            vertical-align: middle;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .error-message { color: #dc2626; font-weight: 500; background-color: #fef2f2; padding: 10px; border-radius: 6px; border: 1px solid #fecaca; font-size: 0.9rem; }
+    </style>
+</head>
+<body>
+
+<div id="graph-container"></div>
+<div id="tooltip" class="tooltip"></div>
+<div id="legend" class="legend">
+    <h3 class="font-bold mb-3 text-gray-800">Categorie</h3>
+    <!-- Legend items will be populated here by JS -->
+</div>
+
+<div id="ai-panel">
+    <div class="close-btn" onclick="closeAiPanel()">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+    </div>
+    <h3 id="ai-panel-title" class="text-xl font-bold text-gray-900 mb-4">Analisi AI</h3>
+    <div id="ai-panel-content" class="text-gray-700 leading-relaxed text-sm">
+        <!-- AI content will be injected here -->
+    </div>
+</div>
+
+<script>
+    // --- CONFIGURAZIONE API KEY ---
+    // INSERISCI QUI LA TUA CHIAVE API GOOGLE GEMINI
+    const GEMINI_API_KEY = "AIzaSyBoXE7kNVMmNxChpzMyP1lQAgM3K6sQwCs"; // 
+    // ------------------------------
+
+    // Dati (incorporati per portabilità)
+    const nodesDataRaw = `id;label;type;categoria;weight
+A.I.I.G. – Associazione Italiana Insegnanti Di Geografia – Sezione Di Foggia;A.I.I.G. – Associazione Italiana Insegnanti Di Geografia – Sezione Di Foggia;Stakeholder;Associazioni e cooperative territoriali strutturate;6
+A.P.S. Rione Junno;A.P.S. Rione Junno;Stakeholder;Associazioni culturali, sportive e civiche minori;2
+A.S.D. Veloclub Carpino Runners;A.S.D. Veloclub Carpino Runners;Stakeholder;Associazioni culturali, sportive e civiche minori;2
+Acapt Soc. A.R.L.;Acapt Soc. A.R.L.;Stakeholder;Operatori di servizi generali e manutenzione;5
+Aeroporti di Puglia;Aeroporti di Puglia;Stakeholder;Imprese e società strategiche;2
+Agenzia delle Entrate;Agenzia delle Entrate;Stakeholder;Enti di governance e pianificazione;1
+Agsm Energia Spa;Agsm Energia Spa;Stakeholder;Imprese e società strategiche;2
+AMP Porto Cesareo;AMP Porto Cesareo;Stakeholder;Enti di governance e pianificazione;5
+AMP Torre Guaceto;AMP Torre Guaceto;Stakeholder;Enti di governance e pianificazione;5
+Aon S.P.A. Insurance & Reinsurance Broker;Aon S.P.A. Insurance & Reinsurance Broker;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Aps Famiglie In Rete Foggia;Aps Famiglie In Rete Foggia;Stakeholder;Associazioni culturali, sportive e civiche minori;2
+Aqp S.P.A.;Aqp S.P.A.;Stakeholder;Imprese e società strategiche;2
+ArcheoLogica srl;ArcheoLogica srl;Stakeholder;Fornitori tecnici e operatori economici locali;10
+Archivio di Stato di Foggia;Archivio di Stato di Foggia;Stakeholder;Enti di governance e pianificazione;5
+Asd Gargano 2000 Onlus;Asd Gargano 2000 Onlus;Stakeholder;Associazioni culturali, sportive e civiche minori;4
+Asl Foggia;Asl Foggia;Stakeholder;Enti di governance e pianificazione;5
+Ass. Musicale Carpino Folk Festival;Ass. Musicale Carpino Folk Festival;Stakeholder;Associazioni economiche e culturali regionali;4
+Ass. Naz. Carabinieri Sezione Di Vico Del Gargano;Ass. Naz. Carabinieri Sezione Di Vico Del Gargano;Stakeholder;Associazioni culturali, sportive e civiche minori;4
+Ass. Pompieri Volontari E Prot. Civ. Vico Del Gargano;Ass. Pompieri Volontari E Prot. Civ. Vico Del Gargano;Stakeholder;Associazioni culturali, sportive e civiche minori;6
+Associazione C.O.N.G.E.A.V. Guardie Ambientali Volontarie;Associazione C.O.N.G.E.A.V. Guardie Ambientali Volontarie;Stakeholder;Associazioni culturali, sportive e civiche minori;10
+Associazione Centro Studi Naturalistici Onlus;Associazione Centro Studi Naturalistici Onlus;Stakeholder;Associazioni e cooperative territoriali strutturate;10
+Associazione Cuochi Gargano E Capitanata;Associazione Cuochi Gargano E Capitanata;Stakeholder;Associazioni economiche e culturali regionali;6
+Associazione Giacche Verdi Puglia Onlus;Associazione Giacche Verdi Puglia Onlus;Stakeholder;Associazioni economiche e culturali regionali;15
+Associazione Per La Tutela Degli Uccelli Rapaci E Dei Loro Ambienti;Associazione Per La Tutela Degli Uccelli Rapaci E Dei Loro Ambienti;Stakeholder;Associazioni economiche e culturali regionali;2
+Associazione Pro Loco Di Manfredonia;Associazione Pro Loco Di Manfredonia;Stakeholder;Associazioni e cooperative territoriali strutturate;2
+Azienda Agrituristica Biorussi;Azienda Agrituristica Biorussi;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Banca Di Credito Cooperativo Di San Giovanni Rotondo;Banca Di Credito Cooperativo Di San Giovanni Rotondo;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Camera Di Commercio I.A.A. di Foggia;Camera Di Commercio I.A.A. di Foggia;Stakeholder;Enti di governance e pianificazione;5
+Carabinieri Forestali reparto Parco;Carabinieri Forestali reparto Parco;Ente parco;Enti di governance e pianificazione;25
+Casa Circondariale Di Foggia;Casa Circondariale Di Foggia;Stakeholder;Enti di governance e pianificazione;2
+Casa Circondariale Di Lucera;Casa Circondariale Di Lucera;Stakeholder;Enti di governance e pianificazione;2
+Casa Circondariale Di San Severo;Casa Circondariale Di San Severo;Stakeholder;Enti di governance e pianificazione;2
+Cassa Depositi E Prestiti Spa;Cassa Depositi E Prestiti Spa;Stakeholder;Imprese e società strategiche;2
+Centro Studi Pagliara (UniFG);Centro Studi Pagliara (UniFG);Stakeholder;Enti tecnici e scientifici;5
+Cia - Agricoltori Italiani Della Puglia;Cia - Agricoltori Italiani Della Puglia;Stakeholder;Associazioni economiche e culturali regionali;4
+Club Alpino Italiano - Regione Puglia;Club Alpino Italiano - Regione Puglia;Stakeholder;Associazioni economiche e culturali regionali;5
+Club per l’UNESCO di Alberona;Club per l’UNESCO di Alberona;Stakeholder;Associazioni e cooperative territoriali strutturate;2
+Coldiretti Foggia;Coldiretti Foggia;Stakeholder;Associazioni economiche e culturali regionali;4
+Comando Legione Carabinieri Puglia;Comando Legione Carabinieri Puglia;Stakeholder;Enti di governance e pianificazione;10
+Comando Regionale Puglia Guardia Di Finanza;Comando Regionale Puglia Guardia Di Finanza;Stakeholder;Enti di governance e pianificazione;6
+Comando Scuola A.M.;Comando Scuola A.M.;Stakeholder;Enti di governance e pianificazione;2
+Comune di Apricena;Comune di Apricena;Comunità del parco;Enti di governance e pianificazione;10
+Comune di Cagnano Varano;Comune di Cagnano Varano;Comunità del parco;Enti di governance e pianificazione;10
+Comune di Carpino;Comune di Carpino;Comunità del parco;Enti di governance e pianificazione;10
+Comune di Ischitella;Comune di Ischitella;Comunità del parco;Enti di governance e pianificazione;10
+Comune di Isole Tremiti;Comune di Isole Tremiti;Comunità del parco;Enti di governance e pianificazione;10
+Comune di Lesina;Comune di Lesina;Comunità del parco;Enti di governance e pianificazione;10
+Comune di Manfredonia;Comune di Manfredonia;Comunità del parco;Enti di governance e pianificazione;10
+Comune di Mattinata;Comune di Mattinata;Comunità del parco;Enti di governance e pianificazione;10
+Comune di Monte Sant'Angelo;Comune di Monte Sant'Angelo;Comunità del parco;Enti di governance e pianificazione;10
+Comune di Peschici;Comune di Peschici;Comunità del parco;Enti di governance e pianificazione;10
+Comune di Rignano Garganico;Comune di Rignano Garganico;Comunità del parco;Enti di governance e pianificazione;10
+Comune di Rodi Garganico;Comune di Rodi Garganico;Comunità del parco;Enti di governance e pianificazione;10
+Comune di San Giovanni Rotondo;Comune di San Giovanni Rotondo;Comunità del parco;Enti di governance e pianificazione;10
+Comune di San Marco in Lamis;Comune di San Marco in Lamis;Comunità del parco;Enti di governance e pianificazione;10
+Comune di San Nicandro Garganico;Comune di San Nicandro Garganico;Comunità del parco;Enti di governance e pianificazione;10
+Comune di Serracapriola;Comune di Serracapriola;Comunità del parco;Enti di governance e pianificazione;10
+Comune di Vico del Gargano;Comune di Vico del Gargano;Comunità del parco;Enti di governance e pianificazione;10
+Comune di Vieste;Comune di Vieste;Comunità del parco;Enti di governance e pianificazione;10
+Con.Dev. S.R.L.;Con.Dev. S.R.L.;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Confcommercio Imprese Per L'Italia Foggia;Confcommercio Imprese Per L'Italia Foggia;Stakeholder;Associazioni economiche e culturali regionali;4
+Confcooperative Foggia;Confcooperative Foggia;Stakeholder;Associazioni economiche e culturali regionali;4
+Confesercenti Foggia;Confesercenti Foggia;Stakeholder;Associazioni economiche e culturali regionali;4
+Confindustria Foggia;Confindustria Foggia;Stakeholder;Associazioni economiche e culturali regionali;4
+Consorzio Bonifica Montana Del Gargano;Consorzio Bonifica Montana Del Gargano;Stakeholder;Enti di governance e pianificazione;10
+Consorzio Di Bonifica Della Capitanata;Consorzio Di Bonifica Della Capitanata;Stakeholder;Enti di governance e pianificazione;10
+Consorzio Gargano Ok;Consorzio Gargano Ok;Stakeholder;Associazioni e cooperative territoriali strutturate;4
+Consorzio Pro Loco Gargano;Consorzio Pro Loco Gargano;Stakeholder;Associazioni economiche e culturali regionali;5
+Copagri Foggia;Copagri Foggia;Stakeholder;Associazioni economiche e culturali regionali;4
+D.R.E.Am. Italia Soc. Coop. Agricolo Forestale;D.R.E.Am. Italia Soc. Coop. Agricolo Forestale;Stakeholder;Enti tecnici e scientifici;15
+Direzione Marittima di Bari;Direzione Marittima di Bari;Stakeholder;Enti di governance e pianificazione;2
+Ecogargano S.R.L.;Ecogargano S.R.L.;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Enel Sole S.R.L.;Enel Sole S.R.L.;Stakeholder;Imprese e società strategiche;2
+Ente Parco nazionale del Gargano;Ente Parco nazionale del Gargano;Ente parco;Enti di governance e pianificazione;30
+Euromediterranea Srl;Euromediterranea Srl;Stakeholder;Fornitori tecnici e operatori economici locali;5
+F.L.A.I. Cgil Foggia;F.L.A.I. Cgil Foggia;Stakeholder;Associazioni economiche e culturali regionali;2
+Fai - Fondo Ambiente Italiano Pres. Reg. Puglia;Fai - Fondo Ambiente Italiano Pres. Reg. Puglia;Stakeholder;Associazioni economiche e culturali regionali;5
+Fand - Associazione Italiana Diabetici;Fand - Associazione Italiana Diabetici;Stakeholder;Associazioni economiche e culturali regionali;1
+Federparchi;Federparchi;Stakeholder;Associazioni economiche e culturali regionali;10
+Ferrovie Del Gargano S.R.L.;Ferrovie Del Gargano S.R.L.;Stakeholder;Imprese e società strategiche;10
+Gal Gargano Agenzia di Sviluppo soc. cons a r.l.;Gal Gargano Agenzia di Sviluppo soc. cons a r.l.;Stakeholder;Associazioni e cooperative territoriali strutturate;5
+Gargano Green S.C.A.R.L.;Gargano Green S.C.A.R.L.;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Gargano NaTour;Gargano NaTour;Stakeholder;Associazioni e cooperative territoriali strutturate;5
+Genera impresa sociale srl;Genera impresa sociale srl;Stakeholder;Associazioni e cooperative territoriali strutturate;4
+Greenpeace O.N.L.U.S.;Greenpeace O.N.L.U.S.;Stakeholder;Associazioni economiche e culturali regionali;2
+Gruppo Scout Agesci Foggia 1 Ex Vico 1;Gruppo Scout Agesci Foggia 1 Ex Vico 1;Stakeholder;Associazioni culturali, sportive e civiche minori;2
+I.C. “P.Giannone” Ischitella;I.C. “P.Giannone” Ischitella;Stakeholder;Enti di governance e pianificazione;2
+I.C. D’Apolito di Cagnano Varano;I.C. D’Apolito di Cagnano Varano;Stakeholder;Enti di governance e pianificazione;2
+I.I.S.S. 'Mauro Del Giudice';I.I.S.S. 'Mauro Del Giudice';Stakeholder;Enti di governance e pianificazione;2
+I.P.E.O.A. 'E. Mattei';I.P.E.O.A. 'E. Mattei';Stakeholder;Enti di governance e pianificazione;6
+I.T.T. 'L. Da Vinci' (Foggia);I.T.T. 'L. Da Vinci' (Foggia);Stakeholder;Enti di governance e pianificazione;1
+Impresa Tecnoedil San Severo S.R.L.;Impresa Tecnoedil San Severo S.R.L.;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Istituto Oikos Onlus;Istituto Oikos Onlus;Stakeholder;Associazioni economiche e culturali regionali;10
+Itis 'Luigi Dell'Erba';Itis 'Luigi Dell'Erba';Stakeholder;Enti di governance e pianificazione;1
+Legambiente - Comitato Regionale Pugliese;Legambiente - Comitato Regionale Pugliese;Stakeholder;Associazioni economiche e culturali regionali;5
+Legambiente Circolo FestambienteSud di Monte Sant'Angelo;Legambiente Circolo FestambienteSud di Monte Sant'Angelo;Stakeholder;Associazioni e cooperative territoriali strutturate;5
+Lenza Club S.Pietro;Lenza Club S.Pietro;Stakeholder;Associazioni culturali, sportive e civiche minori;2
+Lipu - Lega Italiana Protezione Uccelli;Lipu - Lega Italiana Protezione Uccelli;Stakeholder;Associazioni economiche e culturali regionali;5
+Mediafarm S.R.L.;Mediafarm S.R.L.;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Ministero dell’Ambiente e della Sicurezza Energetica;Ministero dell’Ambiente e della Sicurezza Energetica;Governance multilivello;Enti di governance e pianificazione;15
+Ministero della Cultura;Ministero della Cultura;Governance multilivello;Enti di governance e pianificazione;10
+Mose Spa;Mose Spa;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Nedo Degli Uberti & C. S.A.S.;Nedo Degli Uberti & C. S.A.S.;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Oasi Laguna del Re;Oasi Laguna del Re;Stakeholder;Associazioni e cooperative territoriali strutturate;5
+Ordine Architetti P.P.E.C. Della Provincia Di Foggia;Ordine Architetti P.P.E.C. Della Provincia Di Foggia;Stakeholder;Associazioni economiche e culturali regionali;2
+Ordine Dei Dottori Agronomi E Dei Dottori Forestali Della Provincia Di Foggia;Ordine Dei Dottori Agronomi E Dei Dottori Forestali Della Provincia Di Foggia;Stakeholder;Associazioni economiche e culturali regionali;2
+Ordine Dei Geologi Della Puglia;Ordine Dei Geologi Della Puglia;Stakeholder;Associazioni economiche e culturali regionali;2
+Ordine Degli Ingegneri Della Provincia Di Foggia;Ordine Degli Ingegneri Della Provincia Di Foggia;Stakeholder;Associazioni economiche e culturali regionali;2
+Parco Nazionale Alta Murgia;Parco Nazionale Alta Murgia;Stakeholder;Enti di governance e pianificazione;5
+Partesa S.R.L.;Partesa S.R.L.;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Politecnico di Bari;Politecnico di Bari;Stakeholder;Enti tecnici e scientifici;5
+Poste Italiane S.P.A.;Poste Italiane S.P.A.;Stakeholder;Imprese e società strategiche;2
+Prefettura di Foggia;Prefettura di Foggia;Stakeholder;Enti di governance e pianificazione;10
+Pro Loco Di Vico Del Gargano;Pro Loco Di Vico Del Gargano;Stakeholder;Associazioni e cooperative territoriali strutturate;2
+Procuratoria di San Marco;Procuratoria di San Marco;Stakeholder;Enti di governance e pianificazione;5
+Provincia di Foggia;Provincia di Foggia;Comunità del parco;Enti di governance e pianificazione;10
+Provveditorato Interregionale per le Opere Pubbliche Campania, Molise, Puglia e Basilicata;Provveditorato Interregionale per le Opere Pubbliche Campania, Molise, Puglia e Basilicata;Stakeholder;Enti di governance e pianificazione;5
+Pugliapromozione;Pugliapromozione;Stakeholder;Enti di governance e pianificazione;5
+R.T.I. Gps Global Parking Solutions Spa - Nippo Srl;R.T.I. Gps Global Parking Solutions Spa - Nippo Srl;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Regione Puglia;Regione Puglia;Comunità del parco;Enti di governance e pianificazione;15
+Sinergia S.R.L.;Sinergia S.R.L.;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Sistema Regionale Gestione Ambientale Rifiuti Foggia (S.R.G.A.R.);Sistema Regionale Gestione Ambientale Rifiuti Foggia (S.R.G.A.R.);Stakeholder;Imprese e società strategiche;10
+Società Cooperativa Sociale Medtraining;Società Cooperativa Sociale Medtraining;Stakeholder;Associazioni e cooperative territoriali strutturate;5
+Società Di Storia Patria Per La Puglia Sezione Regionale;Società Di Storia Patria Per La Puglia Sezione Regionale;Stakeholder;Associazioni economiche e culturali regionali;5
+Strep It Oso Srl;Strep It Oso Srl;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Teatro Pubblico Pugliese;Teatro Pubblico Pugliese;Stakeholder;Associazioni economiche e culturali regionali;2
+Termoidraulica Trotta Di Trotta Raffaele;Termoidraulica Trotta Di Trotta Raffaele;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Tim S.P.A.;Tim S.P.A.;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Top Shine Car Wash Di Renzulli Matteo;Top Shine Car Wash Di Renzulli Matteo;Stakeholder;Professionisti individuali e micro-fornitori;10
+UniFG;UniFG;Stakeholder;Enti tecnici e scientifici;2
+Unione Europea Progetti esterni (LIFE, Interreg, PNRR);Unione Europea Progetti esterni (LIFE, Interreg, PNRR);Progetti;Enti di governance e pianificazione;6
+Universita' Degli Studi Della Tuscia Dafne;Universita' Degli Studi Della Tuscia Dafne;Stakeholder;Enti tecnici e scientifici;15
+Università Degli Studi Di Padova;Università Degli Studi Di Padova;Stakeholder;Enti tecnici e scientifici;6
+Università di Camerino;Università di Camerino;Stakeholder;Enti tecnici e scientifici;2
+Vodafone Italia S.P.A;Vodafone Italia S.P.A;Stakeholder;Fornitori tecnici e operatori economici locali;2
+WWF Italia;WWF Italia;Stakeholder;Associazioni economiche e culturali regionali;5
+Zangardi Tours di Zangardi Bruno;Zangardi Tours di Zangardi Bruno;Stakeholder;Fornitori tecnici e operatori economici locali;5`;
+
+    const edgesDataRaw = `source;target;type;categoria;weight
+Ente Parco nazionale del Gargano;A.I.I.G. – Associazione Italiana Insegnanti Di Geografia – Sezione Di Foggia;Stakeholder;Associazioni e cooperative territoriali strutturate;6
+Ente Parco nazionale del Gargano;A.P.S. Rione Junno;Stakeholder;Associazioni culturali, sportive e civiche minori;2
+Ente Parco nazionale del Gargano;A.S.D. Veloclub Carpino Runners;Stakeholder;Associazioni culturali, sportive e civiche minori;2
+Ente Parco nazionale del Gargano;Acapt Soc. A.R.L.;Stakeholder;Operatori di servizi generali e manutenzione;5
+Ente Parco nazionale del Gargano;Aeroporti di Puglia;Stakeholder;Imprese e società strategiche;2
+Ente Parco nazionale del Gargano;Agenzia delle Entrate;Stakeholder;Enti di governance e pianificazione;1
+Ente Parco nazionale del Gargano;Agsm Energia Spa;Stakeholder;Imprese e società strategiche;2
+Ente Parco nazionale del Gargano;AMP Porto Cesareo;Stakeholder;Enti di governance e pianificazione;5
+Ente Parco nazionale del Gargano;AMP Torre Guaceto;Stakeholder;Enti di governance e pianificazione;5
+Ente Parco nazionale del Gargano;Aon S.P.A. Insurance & Reinsurance Broker;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Ente Parco nazionale del Gargano;Aps Famiglie In Rete Foggia;Stakeholder;Associazioni culturali, sportive e civiche minori;2
+Ente Parco nazionale del Gargano;Aqp S.P.A.;Stakeholder;Imprese e società strategiche;2
+Ente Parco nazionale del Gargano;ArcheoLogica srl;Stakeholder;Fornitori tecnici e operatori economici locali;10
+Ente Parco nazionale del Gargano;Archivio di Stato di Foggia;Stakeholder;Enti di governance e pianificazione;5
+Ente Parco nazionale del Gargano;Asd Gargano 2000 Onlus;Stakeholder;Associazioni culturali, sportive e civiche minori;4
+Ente Parco nazionale del Gargano;Asl Foggia;Stakeholder;Enti di governance e pianificazione;5
+Ente Parco nazionale del Gargano;Ass. Musicale Carpino Folk Festival;Stakeholder;Associazioni economiche e culturali regionali;4
+Ente Parco nazionale del Gargano;Ass. Naz. Carabinieri Sezione Di Vico Del Gargano;Stakeholder;Associazioni culturali, sportive e civiche minori;4
+Ente Parco nazionale del Gargano;Ass. Pompieri Volontari E Prot. Civ. Vico Del Gargano;Stakeholder;Associazioni culturali, sportive e civiche minori;6
+Ente Parco nazionale del Gargano;Associazione C.O.N.G.E.A.V. Guardie Ambientali Volontarie;Stakeholder;Associazioni culturali, sportive e civiche minori;10
+Ente Parco nazionale del Gargano;Associazione Centro Studi Naturalistici Onlus;Stakeholder;Associazioni e cooperative territoriali strutturate;10
+Ente Parco nazionale del Gargano;Associazione Cuochi Gargano E Capitanata;Stakeholder;Associazioni economiche e culturali regionali;6
+Ente Parco nazionale del Gargano;Associazione Giacche Verdi Puglia Onlus;Stakeholder;Associazioni economiche e culturali regionali;15
+Ente Parco nazionale del Gargano;Associazione Per La Tutela Degli Uccelli Rapaci E Dei Loro Ambienti;Stakeholder;Associazioni economiche e culturali regionali;2
+Ente Parco nazionale del Gargano;Associazione Pro Loco Di Manfredonia;Stakeholder;Associazioni e cooperative territoriali strutturate;2
+Ente Parco nazionale del Gargano;Azienda Agrituristica Biorussi;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Ente Parco nazionale del Gargano;Banca Di Credito Cooperativo Di San Giovanni Rotondo;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Ente Parco nazionale del Gargano;Camera Di Commercio I.A.A. di Foggia;Stakeholder;Enti di governance e pianificazione;5
+Ente Parco nazionale del Gargano;Carabinieri Forestali reparto Parco;Ente parco;Enti di governance e pianificazione;25
+Ente Parco nazionale del Gargano;Casa Circondariale Di Foggia;Stakeholder;Enti di governance e pianificazione;2
+Ente Parco nazionale del Gargano;Casa Circondariale Di Lucera;Stakeholder;Enti di governance e pianificazione;2
+Ente Parco nazionale del Gargano;Casa Circondariale Di San Severo;Stakeholder;Enti di governance e pianificazione;2
+Ente Parco nazionale del Gargano;Cassa Depositi E Prestiti Spa;Stakeholder;Imprese e società strategiche;2
+Ente Parco nazionale del Gargano;Centro Studi Pagliara (UniFG);Stakeholder;Enti tecnici e scientifici;5
+Ente Parco nazionale del Gargano;Cia - Agricoltori Italiani Della Puglia;Stakeholder;Associazioni economiche e culturali regionali;4
+Ente Parco nazionale del Gargano;Club Alpino Italiano - Regione Puglia;Stakeholder;Associazioni economiche e culturali regionali;5
+Ente Parco nazionale del Gargano;Club per l’UNESCO di Alberona;Stakeholder;Associazioni e cooperative territoriali strutturate;2
+Ente Parco nazionale del Gargano;Coldiretti Foggia;Stakeholder;Associazioni economiche e culturali regionali;4
+Ente Parco nazionale del Gargano;Comando Legione Carabinieri Puglia;Stakeholder;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comando Regionale Puglia Guardia Di Finanza;Stakeholder;Enti di governance e pianificazione;6
+Ente Parco nazionale del Gargano;Comando Scuola A.M.;Stakeholder;Enti di governance e pianificazione;2
+Ente Parco nazionale del Gargano;Comune di Apricena;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di Cagnano Varano;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di Carpino;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di Ischitella;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di Isole Tremiti;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di Lesina;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di Manfredonia;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di Mattinata;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di Monte Sant'Angelo;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di Peschici;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di Rignano Garganico;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di Rodi Garganico;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di San Giovanni Rotondo;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di San Marco in Lamis;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di San Nicandro Garganico;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di Serracapriola;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di Vico del Gargano;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Comune di Vieste;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Con.Dev. S.R.L.;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Ente Parco nazionale del Gargano;Confcommercio Imprese Per L'Italia Foggia;Stakeholder;Associazioni economiche e culturali regionali;4
+Ente Parco nazionale del Gargano;Confcooperative Foggia;Stakeholder;Associazioni economiche e culturali regionali;4
+Ente Parco nazionale del Gargano;Confesercenti Foggia;Stakeholder;Associazioni economiche e culturali regionali;4
+Ente Parco nazionale del Gargano;Confindustria Foggia;Stakeholder;Associazioni economiche e culturali regionali;4
+Ente Parco nazionale del Gargano;Consorzio Bonifica Montana Del Gargano;Stakeholder;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Consorzio Di Bonifica Della Capitanata;Stakeholder;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Consorzio Gargano Ok;Stakeholder;Associazioni e cooperative territoriali strutturate;4
+Ente Parco nazionale del Gargano;Consorzio Pro Loco Gargano;Stakeholder;Associazioni economiche e culturali regionali;5
+Ente Parco nazionale del Gargano;Copagri Foggia;Stakeholder;Associazioni economiche e culturali regionali;4
+Ente Parco nazionale del Gargano;D.R.E.Am. Italia Soc. Coop. Agricolo Forestale;Stakeholder;Enti tecnici e scientifici;15
+Ente Parco nazionale del Gargano;Direzione Marittima di Bari;Stakeholder;Enti di governance e pianificazione;2
+Ente Parco nazionale del Gargano;Ecogargano S.R.L.;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Ente Parco nazionale del Gargano;Enel Sole S.R.L.;Stakeholder;Imprese e società strategiche;2
+Ente Parco nazionale del Gargano;Euromediterranea Srl;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Ente Parco nazionale del Gargano;F.L.A.I. Cgil Foggia;Stakeholder;Associazioni economiche e culturali regionali;2
+Ente Parco nazionale del Gargano;Fai - Fondo Ambiente Italiano Pres. Reg. Puglia;Stakeholder;Associazioni economiche e culturali regionali;5
+Ente Parco nazionale del Gargano;Fand - Associazione Italiana Diabetici;Stakeholder;Associazioni economiche e culturali regionali;1
+Ente Parco nazionale del Gargano;Federparchi;Stakeholder;Associazioni economiche e culturali regionali;10
+Ente Parco nazionale del Gargano;Ferrovie Del Gargano S.R.L.;Stakeholder;Imprese e società strategiche;10
+Ente Parco nazionale del Gargano;Gal Gargano Agenzia di Sviluppo soc. cons a r.l.;Stakeholder;Associazioni e cooperative territoriali strutturate;5
+Ente Parco nazionale del Gargano;Gargano Green S.C.A.R.L.;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Ente Parco nazionale del Gargano;Gargano NaTour;Stakeholder;Associazioni e cooperative territoriali strutturate;5
+Ente Parco nazionale del Gargano;Genera impresa sociale srl;Stakeholder;Associazioni e cooperative territoriali strutturate;4
+Ente Parco nazionale del Gargano;Greenpeace O.N.L.U.S.;Stakeholder;Associazioni economiche e culturali regionali;2
+Ente Parco nazionale del Gargano;Gruppo Scout Agesci Foggia 1 Ex Vico 1;Stakeholder;Associazioni culturali, sportive e civiche minori;2
+Ente Parco nazionale del Gargano;I.C. “P.Giannone” Ischitella;Stakeholder;Enti di governance e pianificazione;2
+Ente Parco nazionale del Gargano;I.C. D’Apolito di Cagnano Varano;Stakeholder;Enti di governance e pianificazione;2
+Ente Parco nazionale del Gargano;I.I.S.S. 'Mauro Del Giudice';Stakeholder;Enti di governance e pianificazione;2
+Ente Parco nazionale del Gargano;I.P.E.O.A. 'E. Mattei';Stakeholder;Enti di governance e pianificazione;6
+Ente Parco nazionale del Gargano;I.T.T. 'L. Da Vinci' (Foggia);Stakeholder;Enti di governance e pianificazione;1
+Ente Parco nazionale del Gargano;Impresa Tecnoedil San Severo S.R.L.;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Ente Parco nazionale del Gargano;Istituto Oikos Onlus;Stakeholder;Associazioni economiche e culturali regionali;10
+Ente Parco nazionale del Gargano;Itis 'Luigi Dell'Erba';Stakeholder;Enti di governance e pianificazione;1
+Ente Parco nazionale del Gargano;Legambiente - Comitato Regionale Pugliese;Stakeholder;Associazioni economiche e culturali regionali;5
+Ente Parco nazionale del Gargano;Legambiente Circolo FestambienteSud di Monte Sant'Angelo;Stakeholder;Associazioni e cooperative territoriali strutturate;5
+Ente Parco nazionale del Gargano;Lenza Club S.Pietro;Stakeholder;Associazioni culturali, sportive e civiche minori;2
+Ente Parco nazionale del Gargano;Lipu - Lega Italiana Protezione Uccelli;Stakeholder;Associazioni economiche e culturali regionali;5
+Ente Parco nazionale del Gargano;Mediafarm S.R.L.;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Ente Parco nazionale del Gargano;Mose Spa;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Ente Parco nazionale del Gargano;Nedo Degli Uberti & C. S.A.S.;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Ente Parco nazionale del Gargano;Oasi Laguna del Re;Stakeholder;Associazioni e cooperative territoriali strutturate;5
+Ente Parco nazionale del Gargano;Ordine Architetti P.P.E.C. Della Provincia Di Foggia;Stakeholder;Associazioni economiche e culturali regionali;2
+Ente Parco nazionale del Gargano;Ordine Dei Dottori Agronomi E Dei Dottori Forestali Della Provincia Di Foggia;Stakeholder;Associazioni economiche e culturali regionali;2
+Ente Parco nazionale del Gargano;Ordine Dei Geologi Della Puglia;Stakeholder;Associazioni economiche e culturali regionali;2
+Ente Parco nazionale del Gargano;Ordine Degli Ingegneri Della Provincia Di Foggia;Stakeholder;Associazioni economiche e culturali regionali;2
+Ente Parco nazionale del Gargano;Parco Nazionale Alta Murgia;Stakeholder;Enti di governance e pianificazione;5
+Ente Parco nazionale del Gargano;Partesa S.R.L.;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Ente Parco nazionale del Gargano;Politecnico di Bari;Stakeholder;Enti tecnici e scientifici;5
+Ente Parco nazionale del Gargano;Poste Italiane S.P.A.;Stakeholder;Imprese e società strategiche;2
+Ente Parco nazionale del Gargano;Prefettura di Foggia;Stakeholder;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Pro Loco Di Vico Del Gargano;Stakeholder;Associazioni e cooperative territoriali strutturate;2
+Ente Parco nazionale del Gargano;Procuratoria di San Marco;Stakeholder;Enti di governance e pianificazione;5
+Ente Parco nazionale del Gargano;Provincia di Foggia;Comunità del parco;Enti di governance e pianificazione;10
+Ente Parco nazionale del Gargano;Provveditorato Interregionale per le Opere Pubbliche Campania, Molise, Puglia e Basilicata;Stakeholder;Enti di governance e pianificazione;5
+Ente Parco nazionale del Gargano;Pugliapromozione;Stakeholder;Enti di governance e pianificazione;5
+Ente Parco nazionale del Gargano;R.T.I. Gps Global Parking Solutions Spa - Nippo Srl;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Ente Parco nazionale del Gargano;Sinergia S.R.L.;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Ente Parco nazionale del Gargano;Sistema Regionale Gestione Ambientale Rifiuti Foggia (S.R.G.A.R.);Stakeholder;Imprese e società strategiche;10
+Ente Parco nazionale del Gargano;Società Cooperativa Sociale Medtraining;Stakeholder;Associazioni e cooperative territoriali strutturate;5
+Ente Parco nazionale del Gargano;Società Di Storia Patria Per La Puglia Sezione Regionale;Stakeholder;Associazioni economiche e culturali regionali;5
+Ente Parco nazionale del Gargano;Strep It Oso Srl;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Ente Parco nazionale del Gargano;Teatro Pubblico Pugliese;Stakeholder;Associazioni economiche e culturali regionali;2
+Ente Parco nazionale del Gargano;Termoidraulica Trotta Di Trotta Raffaele;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Ente Parco nazionale del Gargano;Tim S.P.A.;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Ente Parco nazionale del Gargano;Top Shine Car Wash Di Renzulli Matteo;Stakeholder;Professionisti individuali e micro-fornitori;10
+Ente Parco nazionale del Gargano;UniFG;Stakeholder;Enti tecnici e scientifici;2
+Ente Parco nazionale del Gargano;Universita' Degli Studi Della Tuscia Dafne;Stakeholder;Enti tecnici e scientifici;15
+Ente Parco nazionale del Gargano;Università Degli Studi Di Padova;Stakeholder;Enti tecnici e scientifici;6
+Ente Parco nazionale del Gargano;Università di Camerino;Stakeholder;Enti tecnici e scientifici;2
+Ente Parco nazionale del Gargano;Vodafone Italia S.P.A;Stakeholder;Fornitori tecnici e operatori economici locali;2
+Ente Parco nazionale del Gargano;WWF Italia;Stakeholder;Associazioni economiche e culturali regionali;5
+Ente Parco nazionale del Gargano;Zangardi Tours di Zangardi Bruno;Stakeholder;Fornitori tecnici e operatori economici locali;5
+Ministero dell’Ambiente e della Sicurezza Energetica;Ente Parco nazionale del Gargano;Governance multilivello;Enti di governance e pianificazione;15
+Ministero della Cultura;Ente Parco nazionale del Gargano;Governance multilivello;Enti di governance e pianificazione;10
+Regione Puglia;Ente Parco nazionale del Gargano;Comunità del parco;Enti di governance e pianificazione;15
+Unione Europea Progetti esterni (LIFE, Interreg, PNRR);Ente Parco nazionale del Gargano;Progetti;Enti di governance e pianificazione;6`;
+
+    // Nomi dei nodi considerati "entranti" per la colorazione e il posizionamento
+    const incomingSources = [
+        "Ministero dell’Ambiente e della Sicurezza Energetica",
+        "Ministero della Cultura",
+        "Regione Puglia",
+        "Unione Europea Progetti esterni (LIFE, Interreg, PNRR)"
+    ];
+
+    // Funzione di inizializzazione del grafo
+    function initializeGraph() {
+        try {
+            const container = document.getElementById("graph-container");
+            const width = container.clientWidth || window.innerWidth; 
+            const height = container.clientHeight || window.innerHeight;
+
+            d3.select("#graph-container").selectAll("svg").remove();
+
+            const svg = d3.select("#graph-container")
+                .append("svg")
+                .attr("width", "100%")
+                .attr("height", "100%")
+                .attr("viewBox", `0 0 ${width} ${height}`)
+                .attr("preserveAspectRatio", "xMidYMid meet")
+                .call(d3.zoom().scaleExtent([0.1, 4]).on("zoom", (event) => {
+                    g.attr("transform", event.transform);
+                }));
+
+            const g = svg.append("g");
+
+            // --- 1. Parsing e Pulizia Dati ---
+            let parsedNodes = d3.dsvFormat(";").parse(nodesDataRaw);
+            let parsedLinks = d3.dsvFormat(";").parse(edgesDataRaw);
+
+            const nodeMap = new Map();
+            const validNodes = parsedNodes
+                .filter(d => d.id && d.label && d.categoria && !isNaN(parseFloat(d.weight)))
+                .map(d => {
+                    d.weight = parseFloat(d.weight);
+                    nodeMap.set(d.id, d);
+                    return d;
+                });
+            
+            const validLinks = parsedLinks.filter(d => {
+                const isValid = nodeMap.has(d.source) && 
+                                nodeMap.has(d.target) &&
+                                !isNaN(parseFloat(d.weight));
+                if (isValid) {
+                    d.weight = parseFloat(d.weight);
+                }
+                return isValid;
+            });
+            
+            const nodes = validNodes;
+            const links = validLinks;
+
+            if (nodes.length === 0) {
+                 container.innerHTML = `<div class="p-10 text-center text-red-600">Nessun nodo valido trovato dopo la pulizia dei dati.</div>`;
+                 return;
+            }
+
+            const categories = [...new Set(nodes.map(d => d.categoria))];
+            const colorScale = d3.scaleOrdinal(d3.schemeTableau10).domain(categories);
+
+            // --- 2. LEGENDA E BOTTONI AI ---
+            const legendContainer = d3.select("#legend");
+            legendContainer.selectAll("*").remove();
+
+            legendContainer.append("h3")
+                .attr("class", "font-bold mb-3 text-gray-800")
+                .text("Categorie");
+
+            categories.forEach(cat => {
+                const item = legendContainer.append("div").attr("class", "legend-item");
+                item.append("div")
+                    .attr("class", "legend-color")
+                    .style("background-color", colorScale(cat));
+                item.append("span").text(cat);
+            });
+
+            legendContainer.append("button")
+                .attr("id", "network-summary-btn")
+                .attr("class", "mt-4 w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-2 px-4 rounded-md transition duration-200 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed")
+                .property("disabled", !GEMINI_API_KEY.trim())
+                .text(GEMINI_API_KEY.trim() ? "✨ Sintesi Rete AI" : "✨ Sintesi Rete AI (Chiave mancante)")
+                .on("click", async () => {
+                     if (!GEMINI_API_KEY.trim()) {
+                         showAiPanel("Errore Chiave", `<div class="error-message">Inserisci una chiave API valida nel codice per usare questa funzione.</div>`, false);
+                         return;
+                     }
+                    
+                    try {
+                        showAiPanel("Sintesi della Rete di Governance", "", true);
+                        
+                        const topNodes = [...nodes].sort((a, b) => b.weight - a.weight).slice(0, 5).map(n => `${n.label} (${n.categoria}, Peso: ${n.weight})`).join('; ');
+                        const totalNodes = nodes.length;
+                        const totalLinks = links.length;
+                        const categoriesSummary = {};
+                        nodes.forEach(n => { categoriesSummary[n.categoria] = (categoriesSummary[n.categoria] || 0) + 1; });
+                        const catSummaryStr = Object.entries(categoriesSummary).map(([cat, count]) => `${cat}: ${count}`).join(', ');
+
+                        const prompt = `Agisci come un ricercatore universitario che sta analizzando la governance del Parco Nazionale del Gargano. Hai i seguenti dati sulla rete:
+                        - Totale Nodi (Attori): ${totalNodes}
+                        - Totale Archi (Relazioni): ${totalLinks}
+                        - Attori più rilevanti (per peso): ${topNodes}
+                        - Distribuzione per Categoria: ${catSummaryStr}
+                        - Flussi gerarchici/finanziari in entrata (evidenziati in arancione nel grafo) provengono da: ${incomingSources.join(', ')}.
+                        Genera una sintesi strutturata (max 250 parole) che descriva la struttura della governance. Evidenzia attori centrali, diversità degli stakeholder ed eventuali sbilanciamenti, menzionando specificamente il ruolo dei flussi in entrata.`;
+
+                        const summary = await callGemini(prompt);
+                        showAiPanel("Sintesi della Rete di Governance", summary, false);
+                    } catch (e) {
+                        console.error("Errore durante la sintesi:", e);
+                        showAiPanel("Errore", `<div class="error-message"><strong>Errore durante la sintesi:</strong><br>${e.message}<br><br>Controlla la console del browser (F12) per dettagli tecnici.</div>`, false);
+                    }
+                });
+
+            // Definizione del marker (punta della freccia)
+            svg.append("defs").selectAll("marker")
+                .data(["default", "incoming"])
+                .enter().append("marker")
+                .attr("id", d => d)
+                .attr("viewBox", "0 -5 10 10")
+                .attr("refX", 28) // Sposta la punta della freccia in modo che non si sovrapponga al nodo
+                .attr("refY", 0)
+                .attr("markerWidth", 5)
+                .attr("markerHeight", 5)
+                .attr("orient", "auto")
+                .append("path")
+                .attr("d", "M0,-5L10,0L0,5")
+                .attr("fill", d => d === "incoming" ? "#f97316" : "#999")
+                .attr("opacity", 0.8);
+
+            // --- 3. Simulazione di Forza D3.js ---
+            const simulation = d3.forceSimulation(nodes)
+                .force("link", d3.forceLink(links).id(d => d.id).distance(250).strength(0.6))
+                .force("charge", d3.forceManyBody().strength(-700))
+                .force("center", d3.forceCenter(width / 2, height / 2))
+                .force("collide", d3.forceCollide().radius(d => Math.sqrt(d.weight) * 4 + 15).strength(0.7))
+                .force("y", d3.forceY(d => {
+                    // La forza Y è applicata solo ai nodi sorgente dei flussi entranti
+                    const isIncomingSource = incomingSources.includes(d.id);
+                    return isIncomingSource ? height * 0.2 : height / 2;
+                }).strength(d => {
+                     // Forzatura maggiore per i flussi entranti (li spinge in alto)
+                     const isIncomingSource = incomingSources.includes(d.id);
+                     return isIncomingSource ? 0.3 : 0.05;
+                }));
+
+            const link = g.append("g")
+                .attr("class", "links")
+                .selectAll("path")
+                .data(links)
+                .join("path")
+                .attr("stroke", d => incomingSources.includes(d.source.id) && d.target.id === "Ente Parco nazionale del Gargano" ? "#f97316" : "#999")
+                .attr("stroke-opacity", d => incomingSources.includes(d.source.id) && d.target.id === "Ente Parco nazionale del Gargano" ? 0.9 : 0.4)
+                .attr("stroke-width", d => Math.sqrt(d.weight) + 0.5)
+                .attr("fill", "none")
+                .attr("marker-end", d => incomingSources.includes(d.source.id) && d.target.id === "Ente Parco nazionale del Gargano" ? "url(#incoming)" : "url(#default)");
+
+            const node = g.append("g")
+                .attr("class", "nodes")
+                .selectAll("circle")
+                .data(nodes)
+                .join("circle")
+                .attr("r", d => Math.sqrt(d.weight) * 4 + 4)
+                .attr("fill", d => colorScale(d.categoria))
+                .attr("stroke", "#fff")
+                .attr("stroke-width", 1.5)
+                .style("cursor", "pointer")
+                .call(drag(simulation));
+
+            let selectedNode = null;
+            node.on("click", (event, d) => {
+                event.stopPropagation();
+                selectedNode = d;
+                showTooltip(event, d, true);
+            });
+            svg.on("click", () => {
+                selectedNode = null;
+                d3.select("#tooltip").style("opacity", 0).style("pointer-events", "none");
+            });
+            link.on("mouseover", (event, d) => {
+                if (!selectedNode) {
+                     d3.select("#tooltip").style("opacity", 1).html(`
+                        <div class="font-semibold mb-1 border-b pb-1">Relazione</div>
+                        <div><span class="text-gray-600">Da:</span> ${d.source.label}</div>
+                        <div><span class="text-gray-600">A:</span> ${d.target.label}</div>
+                        <div><span class="text-gray-600">Tipo:</span> ${d.type}</div>
+                        <div><span class="text-gray-600">Peso:</span> ${d.weight}</div>
+                        ${incomingSources.includes(d.source.id) && d.target.id === "Ente Parco nazionale del Gargano" ? '<div class="mt-1 font-semibold text-orange-600">FLUSSO IN ENTRATA (Gerarchico/Finanziario)</div>' : ''}
+                    `).style("left", (event.pageX + 15) + "px").style("top", (event.pageY - 28) + "px");
+                }
+            }).on("mouseout", () => { if (!selectedNode) d3.select("#tooltip").style("opacity", 0); });
+            node.on("mouseover", (event, d) => { if (!selectedNode) showTooltip(event, d, false); })
+                .on("mouseout", () => { if (!selectedNode) d3.select("#tooltip").style("opacity", 0); });
+
+            function showTooltip(event, d, persistent) {
+                const tooltip = d3.select("#tooltip");
+                const aiButtonHtml = persistent ? 
+                    `<button id="ai-analyze-btn" class="w-full bg-blue-500 hover:bg-blue-600 text-white text-sm font-semibold py-1 px-3 rounded transition duration-200 flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed mt-3" ${!GEMINI_API_KEY.trim() ? 'disabled' : ''}>
+                        ${GEMINI_API_KEY.trim() ? '✨ Analizza con AI' : '✨ Analizza (Chiave mancante)'}
+                    </button>` : '';
+
+                tooltip.style("opacity", 1)
+                    .style("pointer-events", persistent ? "auto" : "none")
+                    .html(`
+                        <div class="font-bold text-base mb-2">${d.label}</div>
+                        <div class="text-sm mb-1"><span class="font-semibold">Categoria:</span> ${d.categoria}</div>
+                        <div class="text-sm mb-1"><span class="font-semibold">Tipo:</span> ${d.type}</div>
+                        <div class="text-sm mb-3"><span class="font-semibold">Peso Nodo:</span> ${d.weight}</div>
+                        ${aiButtonHtml}
+                    `)
+                    .style("left", (event.pageX + 15) + "px")
+                    .style("top", (event.pageY - 28) + "px");
+
+                if (persistent && GEMINI_API_KEY.trim()) {
+                    document.getElementById('ai-analyze-btn').onclick = () => analyzeNodeWithAI(d, links);
+                } else if (persistent && !GEMINI_API_KEY.trim()) {
+                     document.getElementById('ai-analyze-btn').onclick = () => showAiPanel("Errore Chiave", `<div class="error-message">Inserisci una chiave API valida nel codice per usare questa funzione.</div>`, false);
+                }
+            }
+
+            simulation.on("tick", () => {
+                link.attr("d", d => {
+                    const r = Math.sqrt(d.target.weight) * 4 + 4;
+                    const dx = d.target.x - d.source.x;
+                    const dy = d.target.y - d.source.y;
+                    const gamma = Math.atan2(dy, dx);
+                    // Regola il target in base al raggio del nodo
+                    const tx = d.target.x - (Math.cos(gamma) * (r + 5)); 
+                    const ty = d.target.y - (Math.sin(gamma) * (r + 5));
+                    return `M${d.source.x},${d.source.y}L${tx},${ty}`;
+                });
+                node.attr("cx", d => d.x).attr("cy", d => d.y);
+            });
+
+            function drag(simulation) {
+                function dragstarted(event) {
+                    if (!event.active) simulation.alphaTarget(0.3).restart();
+                    event.subject.fx = event.subject.x;
+                    event.subject.fy = event.subject.y;
+                }
+                function dragged(event) {
+                    event.subject.fx = event.x;
+                    event.subject.fy = event.y;
+                }
+                function dragended(event) {
+                    if (!event.active) simulation.alphaTarget(0);
+                    event.subject.fx = null;
+                    event.subject.fy = null;
+                }
+                return d3.drag().on("start", dragstarted).on("drag", dragged).on("end", dragended);
+            }
+        } catch(e) {
+            console.error("Errore fatale in initializeGraph:", e);
+            const container = document.getElementById("graph-container");
+            container.innerHTML = `<div class="absolute inset-0 flex flex-col items-center justify-center p-10 bg-gray-50">
+                                   <div class="text-xl font-bold text-red-600 mb-4">ERRORE CRITICO DI SCRIPT</div>
+                                   <div class="p-4 max-w-lg text-sm text-gray-700 bg-white border border-gray-300 rounded-lg shadow-md">
+                                       <strong>Impossibile disegnare il grafo.</strong> Controlla la console del browser (tasto F12, tab "Console") per l'errore esatto.
+                                       <br><br>
+                                       Messaggio tecnico: <code>${e.message}</code>
+                                   </div>
+                               </div>`;
+        }
+    }
+
+    async function callGemini(prompt) {
+        const cleanedKey = GEMINI_API_KEY.trim();
+        if (!cleanedKey) throw new Error("Chiave API mancante.");
+
+        console.log("Chiamata a Gemini API in corso...");
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${cleanedKey}`;
+        
+        const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+        });
+
+        console.log("Stato risposta HTTP:", response.status);
+
+        if (!response.ok) {
+            let errorMsg = `HTTP Error ${response.status}`;
+            try {
+                const errorData = await response.json();
+                console.error("Dettagli errore API:", errorData);
+                if (errorData.error && errorData.error.message) {
+                    errorMsg += `: ${errorData.error.message}`;
+                }
+            } catch (e) { console.warn("Impossibile parsare errore JSON", e); }
+            throw new Error(errorMsg);
+        }
+
+        const data = await response.json();
+        console.log("Dati ricevuti dall'API:", data);
+
+        if (data.candidates?.[0]?.content?.parts?.[0]?.text) {
+            return data.candidates[0].content.parts[0].text;
+        } else {
+            console.warn("Struttura risposta inattesa:", data);
+            if (data.promptFeedback?.blockReason) {
+                throw new Error(`Risposta bloccata: ${data.promptFeedback.blockReason}`);
+            }
+            throw new Error("Risposta vuota o malformata dall'IA.");
+        }
+    }
+
+    function showAiPanel(title, content, isLoading = false) {
+        const panel = document.getElementById('ai-panel');
+        document.getElementById('ai-panel-title').innerText = title;
+        const contentDiv = document.getElementById('ai-panel-content');
+        if (isLoading) {
+             contentDiv.innerHTML = '<div class="flex items-center"><div class="ai-loading"></div> Analisi in corso...</div>';
+        } else {
+             contentDiv.innerHTML = content.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
+        }
+        panel.classList.add('visible');
+    }
+    function closeAiPanel() { document.getElementById('ai-panel').classList.remove('visible'); }
+    window.closeAiPanel = closeAiPanel;
+
+    async function analyzeNodeWithAI(nodeData, allLinks) {
+        try {
+            showAiPanel(`Analisi di: ${nodeData.label}`, "", true);
+            const connectedLinks = allLinks.filter(l => l.source.id === nodeData.id || l.target.id === nodeData.id);
+            const degree = connectedLinks.length;
+            const prompt = `Agisci come un esperto di analisi delle reti sociali e governance pubblica. Analizza il seguente attore all'interno della rete di governance del Parco Nazionale del Gargano:
+            Nome Ente: ${nodeData.label}
+            Categoria: ${nodeData.categoria}
+            Peso (importanza stimata): ${nodeData.weight}
+            Numero di connessioni dirette (grado): ${degree}
+            Fornisci una breve analisi (max 150 parole) sul suo potenziale ruolo, influenza e tipo di coinvolgimento nella rete.`;
+            
+            const analysis = await callGemini(prompt);
+            showAiPanel(`Analisi di: ${nodeData.label}`, analysis, false);
+        } catch (e) {
+             console.error("Errore durante l'analisi nodo:", e);
+             showAiPanel(`Errore Analisi: ${nodeData.label}`, `<div class="error-message"><strong>Errore:</strong> ${e.message}</div>`, false);
+        }
+    }
+
+    window.addEventListener('load', initializeGraph);
+    window.addEventListener('resize', initializeGraph);
+    // Timeout aggiunto come ultima risorsa per l'inizializzazione del layout
+    setTimeout(initializeGraph, 100);
+
+</script>
+</body>
+</html>
